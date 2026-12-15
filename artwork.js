@@ -15,20 +15,9 @@
   const STALE_LIMIT = 30 * 24 * 60 * 60 * 1000, FRESH = 24 * 60 * 60 * 1000;
   const heldAt = new Map(), released = new Set();
   let sweepTimer, unsubscribe;
-  // Zero-request mode (default since v0.9.15): show Last.fm's own image, and
-  // replace it only with a cover the extension already knows — a saved
-  // personal winner, the exact album of a scrobble row, or the album page
-  // being viewed. No Last.fm pages are fetched for artwork. Setting the local
-  // key lfmArtworkLookups to true re-enables the older background lookups.
-  const LOOKUPS = 'lfmArtworkLookups';
-  let lookups = false, refreshing = false;
-  const lookupsRead = chrome.storage.local.get(LOOKUPS).then(data => { lookups = data[LOOKUPS] === true; })
-    .catch(() => { lookups = false; });
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes[LOOKUPS]) return;
-    lookups = changes[LOOKUPS].newValue === true;
-    scan();
-  });
+  // Personal artwork lookups are enabled by default and can be toggled in
+  // Settings (or overridden via legacy lfmArtworkLookups in local storage).
+  let lookups = true, refreshing = false;
   const blocked = () => Boolean(globalThis.LastfmPages?.status().rateLimited);
   const cache = new Map();
   const jobs = new Map(), observed = new Map(), originals = new Map();
@@ -172,7 +161,10 @@
     for (const [name, value] of Object.entries(original.attrs)) {
       if (value === null) image.removeAttribute(name); else image.setAttribute(name, value);
     }
-    if (original.link) original.link.setAttribute('href', original.href);
+    if (original.link) {
+      if (original.href === null) original.link.removeAttribute('href');
+      else original.link.setAttribute('href', original.href);
+    }
     if (original.replacement?.isConnected) {
       original.wrapper.append(...original.replacement.childNodes);
       original.replacement.replaceWith(original.wrapper);
@@ -456,9 +448,10 @@
   const mutationOptions = { childList: true, subtree: true, attributes: true,
     attributeFilter: ['src', 'data-src', 'srcset', 'data-srcset', 'href', 'style'] };
   const mutations = new MutationObserver(records => {
+    if (currentUrl !== location.href) { schedule(); return; }
     // Last.fm's lazy loader can rewrite a cached image after document_start.
     // Repair only affected resolved images; do not rescan the table per attribute.
-    if (own() && currentUrl === location.href) for (const record of records) {
+    if (own()) for (const record of records) {
       if (record.type !== 'attributes') continue;
       const image = record.target.matches('img') ? record.target : record.target.querySelector('img');
       const cover = albumImages.get(image) || observed.get(image)?.job.cover || scrobbleImages.get(image);
@@ -480,6 +473,9 @@
   mutations.observe(document, mutationOptions);
   const accept = async state => {
     const changed = username !== state.settings.username;
+    const nextLookups = state.settings.artworkLookups !== false;
+    const lookupsChanged = lookups !== nextLookups;
+    lookups = nextLookups;
     if (changed || !inScope(state.settings.username)) reset();
     username = state.settings.username;
     if (changed || !cacheReady) {
@@ -488,7 +484,6 @@
       const current = generation;
       if (inScope(username)) {
         try {
-          await lookupsRead;
           const records = await S.readArtwork();
           if (current !== generation) return;
           for (const record of records) if (A.coverImage(record.cover.image)) cache.set(record.key, record);
@@ -497,10 +492,11 @@
       if (current !== generation) return;
       cacheReady = true;
     }
+    if (lookupsChanged) sweep();
     scan();
   };
   S.subscribe(accept);
-  const ready = S.read().then(accept).catch(error => console.error('Last.fm personal covers:', error.message));
+  const ready = S.readDisplay().then(accept).catch(error => console.error('Last.fm personal covers:', error.message));
   addEventListener('visibilitychange', () => {
     if (document.hidden) { clearTimeout(retryTimer); running?.controller.abort(); } else scan();
   });

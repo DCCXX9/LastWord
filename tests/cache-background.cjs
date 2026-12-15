@@ -9,8 +9,15 @@ const html=(type,page)=>`<main class="col-main"><table class="chartlist">${type=
  await b.route('**/*',r=>{const u=new URL(r.request().url());if(u.protocol==='chrome-extension:')return r.continue();requests.push({url:u.href,method:r.request().method()});if(u.origin===origin&&r.request().resourceType()==='fetch'&&u.pathname.endsWith('/tracks')&&u.searchParams.get('page')==='1'&&transientFailures<2){transientFailures++;return r.fulfill({status:transientFailures===1?503:200,contentType:'text/html',body:'<main class="col-main"><h1>Temporary Last.fm error</h1></main>'})}if(u.origin===origin)return r.fulfill({contentType:'text/html',body:html(u.pathname.split('/').pop(),Number(u.searchParams.get('page')||1))});return r.abort()});
  const w=b.serviceWorkers()[0]||await b.waitForEvent('serviceworker'),id=new URL(w.url()).host,base=`chrome-extension://${id}/`;
  let setup;for(let n=0;n<400&&!setup;n++){setup=b.pages().find(p=>p.url()===base+'options.html');if(!setup)await new Promise(r=>setTimeout(r,25))}assert.ok(setup,'installation opens setup');await setup.locator('#profile-status').filter({hasText:'Not connected'}).waitFor();
- // No Last.fm tab is ever opened: caching starts the moment the username is saved.
- await setup.evaluate(()=>LastfmStore.saveSettings({username:'DCCXX'}));await setup.close();
+ // Connecting a profile must NOT auto-start the optional library crawler.
+ await setup.evaluate(()=>LastfmStore.saveSettings({username:'DCCXX'}));
+ await new Promise(r=>setTimeout(r,300));
+ assert.equal(requests.length,0,'connecting a profile does not crawl Last.fm automatically');
+ await setup.close();
+ // Explicit resume starts tab-free background caching.
+ const starter=await b.newPage();await starter.goto(base+'itunes.html');
+ await starter.locator('#step-cache').evaluate(e=>e.open=true);
+ await starter.locator('#cache-resume').click();await starter.close();
  assert.equal(b.pages().filter(p=>p.url().startsWith(origin)).length,0);
  const read=()=>w.evaluate(()=>chrome.storage.local.get(null));
  const until=async fn=>{for(let n=0;n<900;n++){const s=await read();if(fn(s))return s;await new Promise(r=>setTimeout(r,50))}throw Error('Background cache did not progress: '+JSON.stringify({jobs:(await read()).lfmLibraryJobsV1,requests,errors}))};

@@ -65,7 +65,7 @@
 
   async function request(url, signal, album, { minInterval = 1500, form, beforeSend } = {}) {
     check(signal);
-    const { settings } = await LastfmStore.read();
+    const { settings } = await LastfmStore.readDisplay();
     // This transport is permanently read-only, including callers retained from
     // older experimental builds. Native Last.fm controls belong to the site.
     if (form) throw new Error('This extension is read-only. Scrobble submissions are forbidden.');
@@ -156,8 +156,8 @@
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
-      // The background cache is outside the cross-tab lock, so read the latest window.
-      await remember((await chrome.storage.local.get(WINDOW))[WINDOW]);
+      // Only record completed server responses against the rolling request budget.
+      if (received) await remember((await chrome.storage.local.get(WINDOW))[WINDOW]);
     }
   }
   async function remember(previous) {

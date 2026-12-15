@@ -10,6 +10,7 @@
   let rules = R.empty();
   let lookup = null;
   let queued = false;
+  let currentUrl = location.href;
   const pending = new Set();
   const saving = new WeakSet();
   const confirmed = new WeakSet();
@@ -240,8 +241,11 @@
         R.normalize(pair.from) !== R.normalize(pair.to))) return [];
     const types = { track: 'tracks', album: 'albums', artist: 'artists', albumArtist: 'albumArtists' };
     return changes.map(([type, pair]) => ({ op: 'put', type: types[type], from: pair.from,
-      to: pair.to, ...(['track', 'album'].includes(type)
-        ? { artist: (pairs.artist || pairs.albumArtist).from } : {}) }));
+      to: pair.to, ...(type === 'track'
+        ? { artist: (pairs.artist || pairs.albumArtist).from }
+        : type === 'album'
+        ? { artist: pairs.albumArtist?.from?.trim() ? pairs.albumArtist.from : pairs.artist?.from }
+        : {}) }));
   }
   async function saveCasing(form, operations, error, closeAfterSave = false) {
     if (saving.has(form)) return;
@@ -251,7 +255,11 @@
       await S.mutate(operations);
       confirmed.add(form);
       if (error) error.hidden = true;
-      if (closeAfterSave) form.querySelector('button.js-close[type="button"]')?.click();
+      if (closeAfterSave) {
+        const closeBtn = form.querySelector('button.js-close[type="button"], .modal-dismiss, button[data-dismiss="modal"]') ||
+          form.closest(MODAL)?.querySelector('button.js-close[type="button"], .modal-dismiss, button[data-dismiss="modal"]');
+        closeBtn?.click();
+      }
       notice('Case-sensitive changes saved locally.', 'success');
     } catch (failure) { notice('Could not save display preferences: ' + failure.message); }
     finally { saving.delete(form); syncCasingButton(form); }
@@ -300,10 +308,7 @@
     const form = event.type === 'submit' ? event.target : button.form;
     if (!editForm(form)) return;
     const pairs = editPairs(form);
-    if (!pairs) {
-      notice('This Last.fm form is not supported for local display changes yet. Its normal edit controls remain available.');
-      return;
-    }
+    if (!pairs) return;
     const operations = casingOperations(pairs);
     if (!operations.length) return;
     event.preventDefault(); event.stopImmediatePropagation(); saveCasing(form, operations);
@@ -350,8 +355,18 @@
         .forEach(node => node.remove());
     } else queue(document);
   }
+  function syncRoute() {
+    if (currentUrl === location.href) return;
+    currentUrl = location.href;
+    if (!own()) {
+      lookup?.abort();
+      document.querySelector('[data-lfm-artist-dialog]')?.close();
+      clearNotice();
+      document.querySelectorAll('[data-lfm-track-action],[data-lfm-artist-action],[data-lfm-save-casing]')
+        .forEach(node => node.remove());
+    } else queue(document);
+  }
   async function init() {
-    update(await S.read()); S.subscribe(update);
     document.addEventListener('click', intercept, true);
     document.addEventListener('submit', intercept, true);
     for (const type of ['input', 'change']) document.addEventListener(type, event => {
@@ -361,6 +376,7 @@
       syncCasingButton(form);
     });
     new MutationObserver(records => {
+      syncRoute();
       for (const record of records) {
         if (record.type === 'characterData') {
           const form = record.target.parentElement?.closest('form');
@@ -371,7 +387,10 @@
         }
       }
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    addEventListener('popstate', syncRoute);
     addEventListener('pagehide', () => lookup?.abort());
+    S.subscribe(update);
+    update(await S.readDisplay());
   }
   init().catch(error => notice('Extension edit controls could not start: ' + error.message));
 })();

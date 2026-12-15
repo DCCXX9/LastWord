@@ -17,13 +17,12 @@ const artistFirst=()=>{for(const r of document.querySelectorAll('tr:not(.debloat
  await loadScripts(page,['rules.js','store.js','adapter.js','pages.js','content.js','artwork.js']);
  await page.waitForFunction(()=>document.querySelector('a[href$="Song+1"]').textContent==='SONG 1');
  await page.waitForFunction(()=>LastfmArtwork.status().cacheReady&&LastfmArtwork.status().held===0);
- assert.equal(await page.locator('img').getAttribute('src'),image);
- assert.equal(await page.locator('.chartlist-image a').getAttribute('href'),origin+'/music/Artist/Winner');
- assert.equal(await page.locator('img').evaluate(i=>getComputedStyle(i).visibility),'hidden','theme CSS must retain control of cover visibility even with a saved winner');
+ assert.equal(await page.locator('img').first().getAttribute('src'),image);
+ assert.equal(await page.locator('.chartlist-image a').first().getAttribute('href'),origin+'/music/Artist/Winner');
+ assert.equal(await page.locator('img').first().evaluate(i=>getComputedStyle(i).visibility),'hidden','theme CSS must retain control of cover visibility even with a saved winner');
  assert.equal(await page.locator('body').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(20, 30, 40)');
- assert.equal(await page.locator('.chartlist-name').evaluate(e=>getComputedStyle(e).fontWeight),'400');
+ assert.equal(await page.locator('.chartlist-name').first().evaluate(e=>getComputedStyle(e).fontWeight),'400');
  assert.equal(await page.locator('.debloat-artist-first').count(),1);
- await page.getByRole('button',{name:'Yes',exact:true}).click();
  await page.waitForFunction(()=>document.querySelectorAll('tr').length===3);
  await page.waitForFunction(()=>!document.querySelector('.lfm-scroll-status'));
  await page.evaluate(artistFirst);

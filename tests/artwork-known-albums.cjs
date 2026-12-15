@@ -58,7 +58,6 @@ const album = `<main class="col-main"><header class="library-header"><h2 class="
     };
     await painted('lucre 5');
     assert.equal(calls.filter(p => p.endsWith('/_/lucre+5')).length, 0, 'a proved aggregate avoids the unavailable individual history');
-    await page.getByRole('button', { name: 'Yes', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('tr.chartlist-row').length === 4);
     await painted('lucre 6');
     assert.equal(calls.filter(p => p.endsWith('/_/lucre+6')).length, 0, 'scroll-added rows reuse the same proved counts');

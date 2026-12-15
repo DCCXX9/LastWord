@@ -11,7 +11,6 @@ const html = n => `<main><table class="chartlist"><tbody><tr class="chartlist-ro
    await page.goto('https://www.last.fm'+path);
    const worker=await mockExtension(page,{settings:{username:path.startsWith('/tag/')?'':'DCCXX',infiniteScroll:true},rules:{artists:{'["yeat"]':{from:'Yeat',to:'YEAT'}},albums:{},tracks:{},albumArtists:{}}});
    await loadScripts(page,['rules.js','store.js','adapter.js','pages.js','content.js']);
-   await page.getByRole('button',{name:'Yes',exact:true}).click();
    await page.waitForFunction(()=>document.querySelectorAll('tr.chartlist-row').length===2);
    // Public music pages show the connected profile's casing, including appended rows; others stay native.
    assert.deepEqual(await page.locator('td a').allTextContents(),path.startsWith('/music/')?['YEAT','YEAT']:['Yeat','Yeat'],'foreign/tag/chart names stay native; public music names use display casing');

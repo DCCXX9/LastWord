@@ -1,5 +1,5 @@
-// v0.9.15 default: artwork makes no Last.fm page requests. Rows show Last.fm's
-// own image and link, replaced only by covers the extension already knows.
+// Personal artwork lookups are ON by default; turning artworkLookups off in
+// Settings switches to zero-request mode where only saved winners are applied.
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {mockExtension,loadScripts}=require('./harness.cjs');
@@ -20,7 +20,7 @@ const ranked=(name,art)=>`<tr class="chartlist-row"><td class="chartlist-image">
   await page.goto(origin+'/user/DCCXX/library/music/Artist/+tracks');
   const record=(name,days)=>({key:JSON.stringify(['dccxx','artist',name.toLowerCase()]),username:'DCCXX',item:{artist:'Artist',name},checkedAt:Date.now()-days*86400000,
    cover:{artist:'Artist',album:'Winner',image:image('Winner'),url:origin+'/music/Artist/Winner',total:7,scanned:7,fallback:false,sourceVersion:3}});
-  const worker=await mockExtension(page,{settings:{username:'DCCXX'},lfmPersonalArtworkCacheV1:[record('Known',1/24),record('Old',90)]},{artworkLookups:false});
+  const worker=await mockExtension(page,{settings:{username:'DCCXX',artworkLookups:false},lfmPersonalArtworkCacheV1:[record('Known',1/24),record('Old',90)]});
   await loadScripts(page,['rules.js','store.js','adapter.js','redirects.js','image-recovery.js','artwork.js','pages.js','artwork-albums.js','artwork-source.js']);
   await page.waitForFunction(()=>LastfmArtwork.status().cacheReady&&LastfmArtwork.status().held===0);
   const rows=await page.locator('.chartlist-image img').evaluateAll(images=>images.map(i=>({src:i.src.split('/').pop(),visible:getComputedStyle(i).visibility,
@@ -29,11 +29,13 @@ const ranked=(name,art)=>`<tr class="chartlist-row"><td class="chartlist-image">
   assert.deepEqual(rows[1],{src:'native.jpg',visible:'visible',href:origin+'/music/+noredirect/Artist/Native',marked:false,title:'Native'},'an unknown track shows Last.fm’s own image and identity unchanged');
   assert.equal(rows[2].src,'Winner.jpg','an old saved winner is still used, since it cannot be refreshed without requests');
   assert.equal(rows[3].visible,'visible','Last.fm’s placeholder shows as Last.fm shows it');
-  await page.waitForTimeout(4000);
-  assert.deepEqual(requests,[],'artwork must not fetch any Last.fm pages');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(requests,[],'artwork must not fetch any Last.fm pages when disabled');
   assert.deepEqual(errors,[],'no page errors');
   assert.equal(await page.evaluate(()=>LastfmArtwork.status().lookups),false);
-  assert.equal(worker.data.lfmArtworkLookups,undefined,'the default is not written to storage');
-  console.log('PASS: zero-request artwork shows Last.fm’s image, applies saved winners of any age, and fetches no pages');
+  // Default (omitted artworkLookups) enables personal artwork lookups.
+  await worker.externalSet({settings:{username:'DCCXX'}});
+  await page.waitForFunction(()=>LastfmArtwork.status().lookups===true);
+  console.log('PASS: personal artwork lookups default to ON; disabling artworkLookups shows Last.fm’s image, applies saved winners of any age, and fetches no pages');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

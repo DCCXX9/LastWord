@@ -2,23 +2,42 @@
   'use strict';
   if (globalThis.LastfmStore) return;
 
-  const DEFAULT_SETTINGS = Object.freeze({ username: '', infiniteScroll: true, redirectProtection: true });
+  const DEFAULT_SETTINGS = Object.freeze({ username: '', infiniteScroll: true, redirectProtection: true, artworkLookups: true });
   const channel = 'lastfm-store-v1';
+  const transient = /receiving end does not exist|could not establish connection|message port closed/i;
 
   async function request(action, values = {}) {
-    const response = await chrome.runtime.sendMessage({ channel, action, ...values });
-    if (!response?.ok) throw new Error(response?.error || 'Preferences are unavailable. Reload the extension and refresh this page.');
-    return response.value;
+    if (!chrome.runtime?.id) throw new Error('Extension was reloaded. Refresh this page.');
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const response = await chrome.runtime.sendMessage({ channel, action, ...values });
+        if (!response?.ok) throw new Error(response?.error || 'Preferences are unavailable. Reload the extension and refresh this page.');
+        return response.value;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2 && transient.test(error?.message || '')) {
+          await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)));
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw lastError;
   }
 
-  // Initial display must not wait behind the worker's serialized write/cache
-  // queue. Read only these committed keys; all mutations still use the worker.
+  // Initial display and reactive updates must not wait behind the worker's
+  // serialized write/cache queue. Read only these committed keys; all mutations
+  // still use the worker.
   async function readDisplay() {
-    const data = await chrome.storage.local.get(['settings', 'rules']);
+    const data = await chrome.storage.local.get(['settings', 'rules', 'lfmArtworkLookups']);
     return { rules: LastfmRules.clean(data.rules), settings: {
       username: typeof data.settings?.username === 'string' ? data.settings.username.trim() : DEFAULT_SETTINGS.username,
       infiniteScroll: data.settings?.infiniteScroll !== false,
-      redirectProtection: data.settings?.redirectProtection !== false
+      redirectProtection: data.settings?.redirectProtection !== false,
+      artworkLookups: typeof data.settings?.artworkLookups === 'boolean'
+        ? data.settings.artworkLookups
+        : data.lfmArtworkLookups !== false
     } };
   }
 
@@ -26,9 +45,9 @@
     let active = true;
     let generation = 0;
     const listener = (changes, area) => {
-      if (area !== 'local' || (!changes.rules && !changes.settings)) return;
+      if (area !== 'local' || (!changes.rules && !changes.settings && !changes.lfmArtworkLookups)) return;
       const current = ++generation;
-      request('read').then(snapshot => {
+      readDisplay().then(snapshot => {
         if (active && current === generation) callback(snapshot);
       }).catch(error => console.error('LastWord for Last.fm preferences:', error));
     };

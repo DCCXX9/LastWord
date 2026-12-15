@@ -30,7 +30,7 @@ const list=(type,page)=>`<!doctype html><main class="col-main"><a id="artist" hr
  await p.locator('#apply').click();await p.locator('#confirm').click();await p.getByText('Complete — 62 display preferences saved.',{exact:true}).waitFor();
  await own.locator('#artist').filter({hasText:'aRTIST'}).waitFor();assert.equal(await own.locator('#album').textContent(),'aLbUm');
  assert.equal(await own.locator('.chartlist-name a').nth(1).textContent(),'sOnG+2','literal plus titles paint their casing without renaming');
- await own.locator('tr.chartlist-row').last().scrollIntoViewIfNeeded();await own.getByRole('button',{name:'Yes',exact:true}).click();await own.waitForFunction(()=>document.querySelectorAll('tr.chartlist-row').length===60);
+ await own.locator('tr.chartlist-row').last().scrollIntoViewIfNeeded();await own.waitForFunction(()=>document.querySelectorAll('tr.chartlist-row').length===60);
  assert.equal(await own.locator('.chartlist-name a').last().textContent(),'sOnG 60');
  assert.deepEqual(await p.evaluate(()=>LastfmStore.cacheLibrary('read')),partial,'import and display leave the paused cache untouched');
  const friend=await b.newPage();await friend.goto(origin+'/user/Friend/library/tracks');assert.equal(await friend.locator('.chartlist-name a').first().textContent(),'Song 1');

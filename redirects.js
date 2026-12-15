@@ -53,7 +53,7 @@
     return path(left) === path(right);
   }
 
-  let current = {username:''}, active = false;
+  let current = {username:''}, active = false, currentUrl = globalThis.location?.href || '';
   const changed = new Map();
   globalThis.LastfmRedirects = Object.freeze({ protect, samePagePath,
     status: () => ({enabled:active, protectedLinks:changed.size}) });
@@ -98,16 +98,24 @@
     if (root.matches?.('a[href],area[href]')) apply(root);
     root.querySelectorAll?.('a[href],area[href]').forEach(apply);
   }
-  function update(state) {
-    current = state.settings;
+  function syncContext(force = false) {
+    const navigated = currentUrl !== location.href;
+    if (!force && !navigated) return;
+    currentUrl = location.href;
+    const wasActive = active;
     active = context();
     for (const [link, previous] of changed) {
       if (!link.isConnected) changed.delete(link);
       else if (!active) restore(link, previous);
     }
-    if (active) scan(document);
+    if (active && (force || !wasActive || navigated)) scan(document);
+  }
+  function update(state) {
+    current = state.settings;
+    syncContext(true);
   }
   const observer = new MutationObserver(records => {
+    syncContext();
     for (const record of records) {
       if (record.type === 'attributes') apply(record.target);
       else for (const node of record.addedNodes) if (node.nodeType === 1) {
@@ -118,11 +126,14 @@
     for (const link of changed.keys()) if (!link.isConnected) changed.delete(link);
   });
   observer.observe(document, {subtree:true, childList:true, attributes:true, attributeFilter:['href']});
+  addEventListener('popstate', () => syncContext(true));
+  addEventListener('pageshow', event => { if (event.persisted) syncContext(true); });
   // Capture the final href for normal clicks, new-tab clicks and context menus.
   for (const event of ['click', 'auxclick', 'contextmenu']) document.addEventListener(event, e => {
+    syncContext();
     const link = e.target?.closest?.('a[href],area[href]');
     if (link) apply(link);
   }, true);
   LastfmStore.subscribe(update);
-  LastfmStore.read().then(update).catch(error => console.error('Last.fm redirect protection:', error));
+  LastfmStore.readDisplay().then(update).catch(error => console.error('Last.fm redirect protection:', error));
 })();

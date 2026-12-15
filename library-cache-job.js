@@ -5,20 +5,24 @@
  // minutes, until the library is complete or the user chooses Pause.
  const ALARM='lfm-library-cache',RETRY_ALARM=ALARM+'-retry',DELAYS=[5000,15000,30000,60000,300000];let request,running=false,again=false,controller;
  const later=ms=>ms<60000?Math.ceil(ms/1000)+' seconds':Math.ceil(ms/60000)+(ms>60000?' minutes':' minute');
- function cancel(){controller?.abort()}
+ async function clearAlarms(){try{await chrome.alarms?.clear?.(ALARM);await chrome.alarms?.clear?.(RETRY_ALARM)}catch{}}
+ function cancel(){controller?.abort();void clearAlarms()}
  // Packed extensions run alarms at most every 30 seconds, so a shorter wait also
  // uses a timer while the worker is awake; the alarm covers a worker restart.
  async function retryLater(when){await chrome.alarms.create(RETRY_ALARM,{when});const ms=when-Date.now();if(ms<30000)setTimeout(()=>void wake(),Math.max(0,ms)+50)}
  async function wake(){
   if(!request)return;if(running){again=true;return}running=true;again=false;
   try{
-   for(let n=0;n<20;n++){
-    const plan=await request({op:'plan'});if(!plan){await LastfmLibraryFetch.close();break}
+   let stepped=0;
+   for(let n=0;n<5;n++){
+    const plan=await request({op:'plan'});if(!plan){await LastfmLibraryFetch.close();await clearAlarms();break}
+    await chrome.alarms.create(ALARM,{periodInMinutes:0.5});
     if(plan.retryAt>Date.now()){await retryLater(plan.retryAt);break}
     controller=new AbortController();
     try{
      const data=await LastfmLibraryFetch.page(plan,controller.signal);
      await request({op:'page',username:plan.username,id:plan.id,token:plan.token,data});
+     stepped++;
     }catch(error){
      if(controller.signal.aborted)break;
      const active=await request({op:'plan'});if(!active||active.token!==plan.token)break;
@@ -30,6 +34,7 @@
      await retryLater(retryAt);break;
     }finally{controller=undefined}
    }
+   if(stepped===5)setTimeout(()=>void wake(),50);
   }catch(error){console.error('Library cache:',error.message)}finally{running=false;if(again)void wake()}
  }
  async function recover(){
@@ -42,8 +47,7 @@
   if(!chrome.alarms?.create)return;
   request=enqueue;
   chrome.alarms.onAlarm.addListener(a=>{if(a.name===ALARM||a.name===RETRY_ALARM)void wake()});
-  chrome.runtime.onStartup?.addListener(()=>{void chrome.alarms.create(ALARM,{periodInMinutes:0.5});void wake()});
-  void chrome.alarms.create(ALARM,{periodInMinutes:0.5});
+  chrome.runtime.onStartup?.addListener(()=>{void wake()});
   void recover().finally(()=>void wake());
  }
  async function connected(username){if(!request||!username)return;await request({op:'resume'});void wake()}

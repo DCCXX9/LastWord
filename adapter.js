@@ -78,7 +78,9 @@
     const page = Number(current.searchParams.get('page') || 1);
     const nextNumber = Number(next.searchParams.get('page'));
     if (!Number.isSafeInteger(nextNumber) || nextNumber <= page) return null;
-    const filters = url => [...url.searchParams.entries()].filter(([key]) => key !== 'page').sort().map(pair => JSON.stringify(pair)).join();
+    const filters = url => [...url.searchParams.entries()]
+      .filter(([key, value]) => key !== 'page' && !(key === 'date_preset' && value === 'ALL'))
+      .sort().map(pair => JSON.stringify(pair)).join();
     return filters(current) === filters(next) ? next.href : null;
   }
   function value(form, name) {

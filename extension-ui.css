@@ -36,6 +36,8 @@ label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .search-field { flex: 1; }
 .filters select { min-width: 160px; }
 .table-wrap { overflow-x: auto; }
+.page-controls { display: flex; align-items: center; justify-content: center; gap: 16px; flex-wrap: wrap; padding-top: 16px; }
+.page-controls span { font-size: 13px; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { color: #666; font-size: 12px; font-weight: 600; padding: 9px 10px; background: var(--lfm-surface); }
 td { padding: 14px 10px; }

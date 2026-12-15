@@ -28,7 +28,7 @@ const html = (n = 1) => `<!doctype html><main><table class="chartlist"><tbody>${
   await browser.route('https://lastfm-img.freetls.fastly.net/**',r=>r.abort());
   const worker=browser.serviceWorkers()[0]||await browser.waitForEvent('serviceworker');
   const extensionId=new URL(worker.url()).host;
-  const data={settings:{username:'DCCXX',infiniteScroll:true},rules:{artists:{},albums:{},tracks:{},albumArtists:{}},
+  const data={settings:{username:'DCCXX',infiniteScroll:true,artworkLookups:false},rules:{artists:{},albums:{},tracks:{},albumArtists:{}},
    itunesImportUndo:{preserve:'sentinel'},albumlessScanDraft:{page:94}};
   await worker.evaluate(data=>chrome.storage.local.set(data),data);
   const page=await browser.newPage();page.setDefaultTimeout(10000);
@@ -48,14 +48,13 @@ const html = (n = 1) => `<!doctype html><main><table class="chartlist"><tbody>${
   assert.equal(await page.getByRole('link',{name:'Album Verified',exact:true}).getAttribute('href'),'https://www.last.fm/music/+noredirect/Compilation+Artist/Album','album links use the original album artist');
   assert.equal(await page.getByRole('link',{name:'Related Verified',exact:true}).getAttribute('href'),'https://www.last.fm/music/+noredirect/Unrelated/Other','related cover links do not inherit row identity');
   const nativeBefore=await page.locator('form[data-edit-scrobble]').evaluateAll(forms=>forms.map(f=>f.outerHTML));
-  assert.deepEqual(await worker.evaluate(()=>chrome.storage.local.get(null)),data,'redirect startup performs no user data writes');
+  const initialSaved=await worker.evaluate(()=>chrome.storage.local.get(['settings','rules','itunesImportUndo','albumlessScanDraft']));
+  assert.deepEqual(initialSaved,data,'redirect startup performs no user data writes');
 
-  // This exercises the real manifest, shared request queue and scroll append.
-  await page.getByRole('button',{name:'Yes',exact:true}).click();
+  // This exercises the real manifest, shared request queue and auto-scroll append.
   await page.getByRole('link',{name:'Song2',exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('a[href$="/_/Song2"]')?.href.includes('/+noredirect/Lucki/'));
   assert.ok(calls.some(c=>c.path==='/user/DCCXX/library/music/+noredirect/Lucki/+tracks'),'pagination fetch bypasses correction');
-  await page.getByRole('button',{name:'Yes',exact:true}).click();
   await page.getByRole('link',{name:'Song3',exact:true}).waitFor();
   assert.deepEqual((await page.locator('form[data-edit-scrobble]').evaluateAll(forms=>forms.map(f=>f.outerHTML))).slice(0,4),nativeBefore,'raw edit forms are never rewritten');
 

@@ -14,7 +14,7 @@ const root=path.resolve(__dirname,'..');
    return r.fulfill({contentType:'text/html',body:`<!doctype html><header><a class="avatar"><img src="${image}"></a></header><main>Library</main>`});
   });
   const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
-  const seed={settings:{username:'DCCXX',infiniteScroll:true,redirectProtection:true},rules:{artists:{},albums:{},tracks:{},albumArtists:{}},
+  const seed={settings:{username:'DCCXX',infiniteScroll:true,redirectProtection:true,artworkLookups:true},rules:{artists:{},albums:{},tracks:{},albumArtists:{}},
    lfmAlbumlessV1:{profiles:{dccxx:{enabled:true,rules:{legacy:'preserve'}}}},lfmLibraryCacheV1:{sentinel:'cache'},
    lfmItunesUndoV1:{sentinel:'undo'},albumlessScanDraft:{page:94},lfmNetworkPause:{at:Date.now(),until:Date.now()+3600000}};
   await worker.evaluate(data=>chrome.storage.local.set(data),seed);
