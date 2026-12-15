@@ -3,7 +3,8 @@
   'use strict';
   const R = LastfmRules, TYPES = ['tracks', 'albums', 'artists'], KEY = 'lfmLibraryCacheV1';
   const spelling = R.sameSpelling;
-  const linkedSpelling = (a, b) => spelling(a, b) || typeof b === 'string' && spelling(a, b.replace(/%2b/gi, '+'));
+  const linkedSpelling = (a, b) => spelling(a, b) || typeof b === 'string' && spelling(a, b
+    .replace(/%2b/gi, '+').replace(/%2f/gi, '/').replace(/%23/gi, '#').replace(/%3f/gi, '?').replace(/%25/gi, '%'));
   const complete = cache => !!cache && TYPES.every(t => cache.groups[t].done);
   const skipped = cache => TYPES.flatMap(t => cache?.groups[t]?.skipped || []);
   function create(username) {

@@ -27,6 +27,7 @@
     if (!settingsDirty) {
       $('username').value = next.settings.username;
       $('infinite').checked = next.settings.infiniteScroll !== false;
+      if ($('artwork-lookups')) $('artwork-lookups').checked = next.settings.artworkLookups !== false;
     }
   }
   $('settings-form').addEventListener('input', () => {
@@ -41,7 +42,9 @@
     const revision = settingsRevision;
     $('save-settings').disabled = true;
     try {
-      const next = await S.saveSettings({ username, infiniteScroll: $('infinite').checked });
+      const patch = { username, infiniteScroll: $('infinite').checked };
+      if ($('artwork-lookups')) patch.artworkLookups = $('artwork-lookups').checked;
+      const next = await S.saveSettings(patch);
       settingsDirty = settingsRevision !== revision;
       accept(next); $('settings-note').textContent = settingsDirty ? 'Unsaved changes' : '';
       message(settingsDirty ? 'Settings saved. Your newer changes are still unsaved.'
@@ -66,7 +69,7 @@
   async function exportBackup() {
     try {
       const data = await S.backup();
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
       const link = document.createElement('a'); link.href = url;
       link.download = 'lastfm-personal-library-' + new Date().toISOString().slice(0, 10) + '.json';
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -86,7 +89,7 @@
     if (!file) return;
     const revision = ++importRevision;
     try {
-      if (file.size > 10 * 1024 * 1024) throw new Error('Backup is larger than 10 MB.');
+      if (file.size > 128 * 1024 * 1024) throw new Error('Backup is larger than 128 MB.');
       const data = JSON.parse(await file.text());
       if (revision !== importRevision) return;
       if (data.version !== 1 || !data.rules || typeof data.settings?.username !== 'string' ||

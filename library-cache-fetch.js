@@ -42,10 +42,17 @@
   finally{clearTimeout(timer);signal.removeEventListener('abort',abort);await P.remember()}
   if(response.status===429)throw Object.assign(Error('Last.fm asked for a break.'),{retryAt:(await P.stop()).until});
   if(!response.ok)throw Error('Last.fm returned HTTP '+response.status+'.');
-  let result;
-  try{await ready();result=await chrome.runtime.sendMessage({type:'lfm:parse-library-page',html,url:response.url,username:plan.username,group:plan.group,page:plan.page})}
+  let result,parseTimer;
+  try{
+   await ready();
+   result=await Promise.race([
+    chrome.runtime.sendMessage({type:'lfm:parse-library-page',html,url:response.url,username:plan.username,group:plan.group,page:plan.page}),
+    new Promise((_,reject)=>{parseTimer=setTimeout(()=>reject(Error('The library reader timed out.')),15000)})
+   ]);
+  }
   // The hidden page may have closed or crashed: open a fresh one on the next try.
   catch(error){parser=undefined;throw Error('The library reader was not ready.')}
+  finally{clearTimeout(parseTimer)}
   if(result?.warning)throw Object.assign(Error('Last.fm asked for a break.'),{retryAt:(await P.stop()).until});
   if(!result?.ok){if(!result)parser=undefined;throw Error(result?.error||'The library page could not be read.')}
   return result.data;

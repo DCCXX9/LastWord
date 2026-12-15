@@ -74,7 +74,7 @@ const scrobbleList = second => `<main class="col-main"><table class="chartlist">
     };
     await page.goto(origin+library);
     for (const i of items.slice(0,2)) await painted(i);
-    await page.getByRole('button',{name:'Yes',exact:true}).click();
+    await page.locator('tr.chartlist-row').last().scrollIntoViewIfNeeded();
     await page.waitForFunction(() => document.querySelectorAll('tr.chartlist-row').length === 52);
     for (const i of items.slice(2)) await painted(i);
     assert.equal(calls.filter(p => p.includes('/_/')).length, 1, 'only the genuinely uncached artist needs an individual history');
@@ -87,7 +87,6 @@ const scrobbleList = second => `<main class="col-main"><table class="chartlist">
     assert.equal(calls.some(p => p.includes('Unrelated+Artist')),false,'other artists cannot consume the per-artist album bound');
     await page.goto(origin+scrobbles);
     for (const i of items.slice(0,2)) await painted(i);
-    await page.getByRole('button',{name:'Yes',exact:true}).click();
     await page.waitForFunction(() => document.querySelectorAll('tr.chartlist-row').length === 3);
     await painted(laterScrobble);
     assert.equal(calls.filter(p => p.endsWith('/_/New+scrobble')).length,1,'an uncached scroll-added scrobble uses its own history');

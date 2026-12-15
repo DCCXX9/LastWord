@@ -67,7 +67,6 @@ const row = (hash, name, href, extra = '') => `<tr class="chartlist-row"><td cla
     assert.equal(await page.locator('[id="' + drug + '"]').getAttribute('title'), 'Native title');
     assert.equal(await page.locator('[id="' + drug + '"]').evaluate(i => i.closest('a').getAttribute('href')), 'https://www.last.fm/music/+noredirect/Drug+Church');
     assert.equal(await page.locator('[id="' + drug + '"]').evaluate(i => getComputedStyle(i).borderRadius), '50%');
-    await page.getByRole('button', { name: 'Yes', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('tr.chartlist-row').length === 4);
     await page.waitForFunction(hash => [...document.querySelectorAll('img')].filter(i => i.id === hash).every(i => i.naturalWidth > 0), drug);
     await page.waitForTimeout(250);

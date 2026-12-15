@@ -5,7 +5,7 @@
   const selector = '.chartlist-image img, .library-header-image img';
   const attrs = ['src', 'data-src', 'srcset', 'data-srcset'];
   const jobs = new Map(), repaired = new Map();
-  let username = '', generation = 0, active = 0, recovered = 0;
+  let username = '', generation = 0, active = 0, recovered = 0, currentUrl = location.href;
   const inScope = () => username && (A.ownProfile(location.href, username) || A.publicArtistPage(location.href));
   const own = () => inScope() && !document.hidden;
 
@@ -139,6 +139,11 @@
   }
   const intersections = new IntersectionObserver(pump, { rootMargin: '100px 0px' });
   const mutations = new MutationObserver(records => {
+    if (currentUrl !== location.href) {
+      currentUrl = location.href;
+      if (!inScope()) { reset(); return; }
+      scan();
+    }
     if (!own()) return;
     for (const record of records) {
       if (record.type === 'attributes') inspect(record.target);
@@ -153,11 +158,11 @@
     if (username !== state.settings.username) { reset(); username = state.settings.username; scan(); }
   };
   S.subscribe(accept);
-  S.read().then(accept).catch(() => {});
+  S.readDisplay().then(accept).catch(() => {});
   addEventListener('visibilitychange', () => { if (!document.hidden) { scan(); pump(); } });
   addEventListener('pagehide', () => { reset(); mutations.disconnect(); });
   addEventListener('pageshow', event => { if (event.persisted) { mutations.observe(document, options); scan(); } });
-  addEventListener('popstate', () => { if (!inScope()) reset(); else scan(); });
+  addEventListener('popstate', () => { currentUrl = location.href; if (!inScope()) reset(); else scan(); });
   globalThis.LastfmImageRecovery = Object.freeze({
     sourceFor: (image, source) => {
       const record = repaired.get(image);

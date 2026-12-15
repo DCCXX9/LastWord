@@ -116,7 +116,7 @@ const won=()=>[...document.querySelectorAll('.chartlist-image img')].every(i=>i.
    await advanceUntil(page,won,undefined,{limit:5});
    await page.close();
   }
-  // 5. 'Yes' on the next-page prompt must not clear Last.fm's break.
+  // 5. Auto-scroll hitting Last.fm's break must not clear it; explicit Resume does.
   {
    const page=await browser.newPage();
    await page.route(origin+'/**',r=>r.fulfill({contentType:'text/html',body:`<main><table class="chartlist"><tbody>${row('First')}</tbody></table><nav class="pagination"><a class="pagination-next" href="?page=2">Next</a></nav></main>`}));
@@ -124,9 +124,8 @@ const won=()=>[...document.querySelectorAll('.chartlist-image img')].every(i=>i.
    const until=Date.now()+60*60*1000;
    const worker=await mockExtension(page,{settings:{username:'DCCXX',infiniteScroll:true},lfmNetworkPause:{at:Date.now(),until,strikes:1}});
    await scripts(page,['rules.js','store.js','adapter.js','pages.js','content.js']);
-   await page.getByRole('button',{name:'Yes',exact:true}).click();
    await page.getByText(/paused until/).waitFor();
-   assert.equal(worker.data.lfmNetworkPause.until,until,'the prompt answer must not resume requests');
+   assert.equal(worker.data.lfmNetworkPause.until,until,'auto-scroll must not resume requests during a break');
    await page.getByRole('button',{name:'Resume loading'}).click();
    await page.waitForFunction(()=>!LastfmPages.status().rateLimited);
    assert.ok(worker.data.lfmNetworkPause.until<=Date.now(),'the explicit resume button still ends the break early');

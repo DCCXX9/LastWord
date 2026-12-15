@@ -25,16 +25,19 @@ importScripts('rules.js', 'store.js', 'adapter.js', 'pages.js', 'library-cache.j
     return cacheView;
   }
 
-  function settings(input) {
+  function settings(input, legacyArtwork) {
     return {
       username: typeof input?.username === 'string' ? input.username.trim() : defaults.username,
       infiniteScroll: input?.infiniteScroll !== false,
-      redirectProtection: input?.redirectProtection !== false
+      redirectProtection: input?.redirectProtection !== false,
+      artworkLookups: typeof input?.artworkLookups === 'boolean'
+        ? input.artworkLookups
+        : legacyArtwork !== false
     };
   }
 
   function snapshot(stored) {
-    return { rules: R.clean(stored.rules), settings: settings(stored.settings) };
+    return { rules: R.clean(stored.rules), settings: settings(stored.settings, stored.lfmArtworkLookups) };
   }
 
   function equal(a, b) {
@@ -49,11 +52,13 @@ importScripts('rules.js', 'store.js', 'adapter.js', 'pages.js', 'library-cache.j
         !/^(?:[^/\\\s?#]+)?$/.test(value.username) ||
         typeof value.infiniteScroll !== 'boolean' ||
         (owns(value, 'redirectProtection') && typeof value.redirectProtection !== 'boolean') ||
+        (owns(value, 'artworkLookups') && typeof value.artworkLookups !== 'boolean') ||
         Object.keys(value).some(key => !owns(defaults, key))) {
       throw new Error('Enter a valid Last.fm username and scrolling setting.');
     }
     return { username: value.username, infiniteScroll: value.infiniteScroll,
-      redirectProtection: value.redirectProtection !== false };
+      redirectProtection: value.redirectProtection !== false,
+      artworkLookups: value.artworkLookups !== false };
   }
 
   function validRule(type, id, rule) {
@@ -285,7 +290,7 @@ importScripts('rules.js', 'store.js', 'adapter.js', 'pages.js', 'library-cache.j
     // XML undo record. Cache growth must not multiply ordinary browsing cost.
     const cacheAction=message.action==='library-cache';
     const metadata=cacheAction&&['plan','info'].includes(message.op);
-    const keys=message.action==='read'?['settings','rules']:
+    const keys=message.action==='read'?['settings','rules','lfmArtworkLookups']:
       message.action==='itunes-status'?['settings',UNDO]:
       message.action==='itunes-revert'||message.action==='itunes-apply'&&message.source==='xml'?['settings','rules',UNDO]:cacheAction?
       ['settings','lfmLibraryJobsV1',...(['active','state'].includes(message.op)||metadata?[]:[LastfmLibraryCache.KEY])]:null;
@@ -362,7 +367,6 @@ importScripts('rules.js', 'store.js', 'adapter.js', 'pages.js', 'library-cache.j
       }
       const next = validSettings({ ...current.settings, ...message.patch });
       await chrome.storage.local.set({ settings: { ...(stored.settings || {}), ...next } });
-      if(next.username && next.username !== current.settings.username) void LastfmLibraryCacheJobs.connected(next.username);
       return { ...current, settings: next };
     }
     if (message.action === 'replace') {

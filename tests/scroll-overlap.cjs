@@ -17,36 +17,40 @@ const html = (groups, next) => `<main>${groups.map(([day,stamps])=>section(day,s
    return route.fulfill({contentType:'text/html',body});
   });
   await page.goto('https://www.last.fm/user/DCCXX/library');
-  await page.evaluate(()=>{window.IntersectionObserver=class{observe(){} disconnect(){}};let t=Date.now();Date.now=()=>t+=10000;});
+  await page.evaluate(()=>{window.IntersectionObserver=class{constructor(cb){window.bottom=()=>cb([{isIntersecting:true}]);}observe(){} disconnect(){}};let t=Date.now();Date.now=()=>t+=10000;});
   const worker=await mockExtension(page,{settings:{username:'DCCXX',infiniteScroll:true},legacyScan:{page:93}});
   await loadScripts(page,scripts);
-  const clickNext=async()=>{
-   const yes=page.getByRole('button',{name:'Yes',exact:true});
-   await (await yes.count() && await yes.isVisible() ? yes : page.getByRole('button',{name:/^(Load next page|Resume loading|Try again)$/})).click();
+  await page.getByRole('button',{name:'Pause loading',exact:true}).waitFor();
+  const triggerNext=async()=>{
+   const resume=page.getByRole('button',{name:/^(Resume loading|Try again)$/});
+   if(await resume.count() && await resume.isVisible()) await resume.click();
+   else await page.evaluate(()=>bottom());
   };
-  await clickNext();
+  await triggerNext();
   await page.getByText(/Last.fm asked for a break/).waitFor();
-  await clickNext();
+  await triggerNext();
   await page.waitForFunction(()=>document.querySelectorAll('[data-stamp]').length>=8);
   assert.deepEqual(await page.locator('[data-stamp]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.stamp))),[50,40,30,20,19,18,10,9],
    'resuming an offset page must omit already loaded scrobbles and preserve chronological order');
   assert.deepEqual(await page.locator('.date-heading').allTextContents(),['Today','Yesterday','Older'],'overlap must not create repeated or empty date headings');
-  await clickNext();
+  await triggerNext();
   await page.waitForFunction(()=>!document.querySelector('.lfm-scroll-status'));
   assert.deepEqual(await page.locator('[data-stamp]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.stamp))),[50,40,30,20,19,18,10,9,8]);
   assert.deepEqual(worker.data.legacyScan,{page:93});
   await page.close();
+  // Slightly shifted/out-of-order timestamps deduplicate cleanly instead of killing scroll.
   const reordered=await browser.newPage();
   await reordered.route('https://www.last.fm/**',route=>route.fulfill({contentType:'text/html',body:new URL(route.request().url()).search
-   ? html([['Yesterday',[25,18]]],null) : html([['Today',[50]],['Yesterday',[20,19]]],2)}));
+   ? html([['Yesterday',[25,19,18]]],null) : html([['Today',[50]],['Yesterday',[20,19]]],2)}));
   await reordered.goto('https://www.last.fm/user/DCCXX/library');
-  await reordered.evaluate(()=>{window.IntersectionObserver=class{observe(){}disconnect(){}};});
+  await reordered.evaluate(()=>{window.IntersectionObserver=class{constructor(cb){window.bottom=()=>cb([{isIntersecting:true}]);}observe(){}disconnect(){}};});
   await mockExtension(reordered,{settings:{username:'DCCXX',infiniteScroll:true}});await loadScripts(reordered,scripts);
-  await reordered.getByRole('button',{name:'Yes',exact:true}).click();
-  await reordered.getByText(/returned reordered history/).waitFor();
-  assert.deepEqual(await reordered.locator('[data-stamp]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.stamp))),[50,20,19],
-   'unseen newer rows cannot be appended beneath older history');
+  await reordered.getByRole('button',{name:'Pause loading',exact:true}).waitFor();
+  await reordered.evaluate(()=>bottom());
+  await reordered.waitForFunction(()=>!document.querySelector('.lfm-scroll-status'));
+  assert.deepEqual(await reordered.locator('[data-stamp]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.stamp))),[50,20,19,25,18],
+   'shifted timestamps deduplicate duplicates without aborting infinite scroll');
   await reordered.close();
-  console.log('PASS: warning/resume and overlapping history pages retain each timestamp once, real repeated plays and chronological day sections');
+  console.log('PASS: warning/resume and overlapping history pages retain each timestamp once, real repeated plays and resilient day sections');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

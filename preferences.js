@@ -9,8 +9,28 @@
   const same = (a, b) => a === b || !!a && !!b &&
     a.from === b.from && a.to === b.to && a.artist === b.artist && a.exact === b.exact;
   const tie = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const PAGE_SIZE = 100;
   let snapshot = { rules: R.empty(), settings: S.DEFAULT_SETTINGS };
   let editing = null, deleted = null, saving = false;
+  let indexedRules = null, indexedByGroup = { artists: [], albums: [], tracks: [] };
+  const groupPages = { artists: 1, albums: 1, tracks: 1 };
+
+  function buildIndex() {
+    if (indexedRules === snapshot.rules) return;
+    indexedRules = snapshot.rules;
+    const byGroup = { artists: [], albums: [], tracks: [] };
+    for (const type of R.TYPES) {
+      const group = groupFor(type);
+      const typeTerms = R.normalize(labels[type]) + (type === 'tracks' ? '\n' + 'track' : '');
+      for (const [id, rule] of Object.entries(snapshot.rules[type])) {
+        const haystack = typeTerms + '\n' + R.normalize(rule.from) + '\n' +
+          R.normalize(rule.to) + '\n' + R.normalize(rule.artist || '');
+        byGroup[group].push({ type, id, rule, haystack });
+      }
+    }
+    for (const group of groups) byGroup[group].sort(sortRows);
+    indexedByGroup = byGroup;
+  }
 
   function message(text, error = false) {
     $('message').textContent = text;
@@ -57,39 +77,62 @@
     }
   }
   function redraw(focusEdit = false) {
+    buildIndex();
     const hadFocus = document.activeElement?.id === 'preferred-edit';
     const selection = hadFocus ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     const focusedRow = document.activeElement?.closest('#rules tr');
     const action = focusedRow && document.activeElement.tagName === 'BUTTON'
       ? { ...focusedRow.dataset, name: document.activeElement.textContent } : null;
-    for (const group of groups) $('rules-' + group).replaceChildren();
     const query = R.normalize($('search').value), filter = $('type-filter').value;
-    const rows = [], totals = { artists: 0, albums: 0, tracks: 0 }, shown = { ...totals };
-    for (const type of R.TYPES) {
-      for (const [id, rule] of Object.entries(snapshot.rules[type])) {
-        rows.push({ type, id, rule }); totals[groupFor(type)]++;
-      }
-    }
-    // Keep a dirty edit visible if another tab removed its preference.
-    if (editing && !snapshot.rules[editing.type][editing.id]) rows.push({ ...editing, rule: editing.original });
-    rows.sort(sortRows);
-    for (const { type, id, rule } of rows) {
-      const group = groupFor(type), active = editing?.id === id && editing?.type === type;
-      if (!active && ((filter && group !== filter) || (query &&
-          ![labels[type], type === 'tracks' ? 'track' : '', rule.from, rule.to, rule.artist || ''].some(value => R.normalize(value).includes(query))))) continue;
-      shown[group]++;
-      const row = document.createElement('tr'); row.dataset.type = type; row.dataset.id = id;
-      cell(row, labels[type]); cell(row, rule.from);
-      const preferred = cell(row, rule.to);
-      cell(row, rule.artist || '—');
-      const actions = cell(row, ''); actions.className = 'row-actions';
-      if (active) { row.className = 'editing'; editCell(preferred, actions, type, id); }
-      else actions.append(button('Edit', () => {
-        editing = { type, id, original: structuredClone(rule), value: rule.to }; redraw(true);
-      }), button('Delete', () => removeRule(type, id, rule), 'danger'));
-      $('rules-' + group).append(row);
-    }
+    const totals = { artists: 0, albums: 0, tracks: 0 }, shown = { ...totals };
     for (const group of groups) {
+      const tbody = $('rules-' + group);
+      tbody.replaceChildren();
+      let list = indexedByGroup[group];
+      totals[group] = list.length;
+      // Keep a dirty edit visible if another tab removed its preference.
+      if (editing && groupFor(editing.type) === group && !snapshot.rules[editing.type][editing.id]) {
+        list = [...list, { type: editing.type, id: editing.id, rule: editing.original, haystack: '' }];
+        list.sort(sortRows);
+      }
+      const matched = [];
+      let editIndex = -1;
+      for (const entry of list) {
+        const active = editing?.id === entry.id && editing?.type === entry.type;
+        if (!active && ((filter && group !== filter) || (query && !entry.haystack.includes(query)))) continue;
+        if (active) editIndex = matched.length;
+        matched.push(entry);
+      }
+      shown[group] = matched.length;
+      const totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+      if (editIndex >= 0) groupPages[group] = Math.floor(editIndex / PAGE_SIZE) + 1;
+      groupPages[group] = Math.min(Math.max(1, groupPages[group]), totalPages);
+      const start = (groupPages[group] - 1) * PAGE_SIZE;
+      const fragment = document.createDocumentFragment();
+      for (const { type, id, rule } of matched.slice(start, start + PAGE_SIZE)) {
+        const active = editing?.id === id && editing?.type === type;
+        const row = document.createElement('tr'); row.dataset.type = type; row.dataset.id = id;
+        cell(row, labels[type]); cell(row, rule.from);
+        const preferred = cell(row, rule.to);
+        cell(row, rule.artist || '—');
+        const actions = cell(row, ''); actions.className = 'row-actions';
+        if (active) { row.className = 'editing'; editCell(preferred, actions, type, id); }
+        else actions.append(button('Edit', () => {
+          editing = { type, id, original: structuredClone(rule), value: rule.to }; redraw(true);
+        }), button('Delete', () => removeRule(type, id, rule), 'danger'));
+        fragment.append(row);
+      }
+      tbody.append(fragment);
+      const nav = $('pages-' + group);
+      if (nav) {
+        nav.hidden = totalPages <= 1;
+        const label = $('page-label-' + group);
+        if (label) label.textContent = `Page ${groupPages[group].toLocaleString()} of ${totalPages.toLocaleString()}`;
+        const prev = nav.querySelector('[data-page-prev]');
+        const next = nav.querySelector('[data-page-next]');
+        if (prev) prev.disabled = saving || groupPages[group] <= 1;
+        if (next) next.disabled = saving || groupPages[group] >= totalPages;
+      }
       $('group-' + group).hidden = shown[group] === 0;
       $('count-' + group).textContent = shown[group].toLocaleString() + ' shown · ' + totals[group].toLocaleString() + ' total';
     }
@@ -155,8 +198,13 @@
       if (returnFocus && document.activeElement === document.body) focusRule(target.type, target.id);
     }
   });
-  $('search').addEventListener('input', () => redraw());
-  $('type-filter').addEventListener('change', () => redraw());
+  const resetPages = () => { for (const group of groups) groupPages[group] = 1; };
+  for (const group of groups) {
+    $('pages-' + group)?.querySelector('[data-page-prev]')?.addEventListener('click', () => { groupPages[group]--; redraw(); });
+    $('pages-' + group)?.querySelector('[data-page-next]')?.addEventListener('click', () => { groupPages[group]++; redraw(); });
+  }
+  $('search').addEventListener('input', () => { resetPages(); redraw(); });
+  $('type-filter').addEventListener('change', () => { resetPages(); redraw(); });
   S.subscribe(accept);
-  S.read().then(accept).catch(error => message(error.message, true));
+  S.readDisplay().then(accept).catch(error => message(error.message, true));
 })();

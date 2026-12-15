@@ -1,3 +1,44 @@
+# Reliability & UX overhaul — 15 December 2026
+
+Branch `gemini/reliability-fixes`, based on `main` (`0e0ff20`). Fixes eight
+reliability and usability issues across the extension without adding permissions
+or changing storage formats/identity:
+
+1. Background library caching no longer auto-starts on profile connect; periodic
+   alarms run only while a user-initiated cache job is active, wake loops are
+   bounded to 5 pages, and offscreen parser messages have a 15-second timeout.
+2. Content/page reads (`store.js` `subscribe`, `pages.js`, `redirects.js`,
+   `artwork.js`, `image-recovery.js`, `native-edit.js`, `preferences.js`) read
+   directly from `chrome.storage.local` (`readDisplay`) instead of queueing behind
+   the serialized service worker, with transient worker-wake retries on mutations.
+3. In-page Last.fm `pushState` navigations now resync Redirect Protection, Native
+   Edit controls, Artwork, and Image Recovery; in-scope navigation no longer
+   flashes original casing before reapplying display names.
+4. Infinite scrolling auto-loads continuously without page-1 or 10-page prompts
+   (keeping Pause/Resume and opt-out), selects the main non-placeholder chartlist
+   table semantically, deduplicates overlapping/shifted history timestamps
+   without aborting, skips hidden-row rollback while `document.hidden`, treats
+   missing vs `date_preset=ALL` as equivalent, and only counts completed server
+   responses against the rolling request budget.
+5. Double-escaped URL characters (`+`, `/`, `#`, `?`, `%`) now resolve for both
+   artist and track/album casing rules in `content.js` and `library-cache.js`.
+6. Personal artwork lookups (`settings.artworkLookups`) default to ON again with
+   a Settings toggle (`options.html`), still honouring legacy `lfmArtworkLookups`
+   overrides, and `artwork.js` restore no longer writes literal `href="null"`.
+7. Manage Preferences pre-indexes sorted rows and paginates each group at 100
+   rows per page; Settings backup import accepts files up to 128 MB and exports
+   compact JSON.
+8. Track edit modals save album casing rules under `album_artist_name` when
+   populated, unrecognized Last.fm forms pass through without false error toasts,
+   and modal close checks fallback dismiss buttons.
+
+Automated checks (Edge 159 / Node v24): 14/14 unit suites and 34 focused
+Playwright suites pass, including new `tests/reliability-fixes.cjs`.
+Pre-existing failures on untouched `main` under Edge 159 (`artwork-album-view`,
+`image-recovery`, `extension` scan-summary text from PR #18) were reproduced
+against `main` and are unrelated. Jay's live signed-in Edge profile was not
+modified by tests. Rollback is to revert this PR.
+
 # Whole iTunes library import — 11 November 2026
 
 Issue #17. Import now builds local casing preferences directly from XML, including

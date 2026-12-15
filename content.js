@@ -32,9 +32,28 @@
       (item.type === 'artists' ? R.get(rules, 'albumArtists', item.name) : null);
   }
 
+  function unescapeDouble(value) {
+    if (typeof value !== 'string' || !/%2[bf35]|%3f/i.test(value)) return value;
+    return value
+      .replace(/%2b/gi, '+')
+      .replace(/%2f/gi, '/')
+      .replace(/%23/gi, '#')
+      .replace(/%3f/gi, '?')
+      .replace(/%25/gi, '%');
+  }
+
+  function resolveItem(item) {
+    if (!item) return null;
+    const artist = unescapeDouble(item.artist);
+    const name = unescapeDouble(item.name);
+    if (artist === item.artist && name === item.name) return item;
+    return { ...item, artist, name };
+  }
+
   // Recase a name in the tab title, e.g. "Name — Artist | Last.fm" or
   // "Artist music, videos…". Only same-spelling whole segments are changed.
   function applyTitle(item) {
+    item = resolveItem(item);
     const title = document.querySelector('title');
     const node = title?.firstChild;
     if (!node || node.nodeType !== Node.TEXT_NODE || title.childNodes.length !== 1) return;
@@ -60,11 +79,17 @@
 
   function replaceName(element, item) {
     if (!item) return;
-    // Verify Last.fm's double-escaped literal '+' against the actual text.
-    // Never substitute a different title based on a decoded URL alone.
-    if (/%2b/i.test(item.name)) {
-      const literal = item.name.replace(/%2b/gi, '+');
-      if (nameNode(element, literal)) item = { ...item, name: literal };
+    // Verify Last.fm's double-escaped literal characters (+, /, #, ?, %)
+    // against the actual text and artist scope. Never substitute a different
+    // title based on a decoded URL alone.
+    const decoded = resolveItem(item);
+    if (decoded !== item) {
+      const matchedName = decoded.name !== item.name && nameNode(element, decoded.name) ? decoded.name : item.name;
+      const matchedArtist = decoded.artist !== item.artist && (
+        (item.type === 'artists' && matchedName === decoded.artist) ||
+        (item.type !== 'artists' && (preferredName({ ...item, name: matchedName, artist: decoded.artist }) || !preferredName(item)))
+      ) ? decoded.artist : item.artist;
+      item = { ...item, name: matchedName, artist: matchedArtist };
     }
     let saved = changed.get(element);
     if (saved && (!saved.node.isConnected || !element.contains(saved.node))) {
@@ -129,8 +154,18 @@
     changed.clear();
   }
 
+  function matchingTable(doc, index) {
+    const tables = [...doc.querySelectorAll('table.chartlist')];
+    const valid = table => Boolean(table && !table.matches('.chartlist__placeholder') &&
+      table.querySelector('tbody tr.chartlist-row'));
+    if (valid(tables[index])) return tables[index];
+    const main = [...doc.querySelectorAll('.col-main table.chartlist')].find(valid);
+    return main || tables.find(valid) || null;
+  }
+
   function libraryTable() {
     return [...document.querySelectorAll('table.chartlist')].find(table =>
+      !table.matches('.chartlist__placeholder') &&
       table.querySelector('tbody tr.chartlist-row') && table.getBoundingClientRect().height > 0 &&
       paginationFor(table));
   }
@@ -224,8 +259,7 @@
         const entry = historyEntry(row);
         if (!entry) return true;
         if (seen.has(entry.key)) { row.remove(); return false; }
-        if (entry.time > oldest) throw new Error('Last.fm returned reordered history. Refresh this view before continuing.');
-        oldest = entry.time; seen.add(entry.key); return true;
+        seen.add(entry.key); return true;
       });
       copies = copies.filter(copy => copy.querySelector('tr.chartlist-row'));
     }
@@ -261,8 +295,10 @@
       if (controller.signal.aborted) throw new DOMException('Loading paused.', 'AbortError');
       return false;
     }
-    // A styling extension may deliberately hide individual rows.
-    if (rows.every(row => row.getBoundingClientRect().height === 0)) {
+    // A styling extension may deliberately hide individual rows. Skip the
+    // visibility guard if the tab was backgrounded while the page painted.
+    if (!document.hidden && state.table.getBoundingClientRect().height > 0 &&
+        rows.length > 0 && rows.every(row => row.getBoundingClientRect().height === 0)) {
       added.forEach(node => node.remove());
       throw new Error('Last.fm hid the added rows. Use its page links below.');
     }
@@ -291,7 +327,7 @@
           url.searchParams.get('page') !== new URL(state.next).searchParams.get('page')) {
         throw new Error('Last.fm returned a different library page. Loading stopped.');
       }
-      const source = page.doc.querySelectorAll('table.chartlist')[state.tableIndex];
+      const source = matchingTable(page.doc, state.tableIndex);
       if (!source) throw new Error('The library layout changed. Use Last.fm’s page links below.');
       if (!await appendRows(state, source, page.url, controller)) return;
       state.pagination.hidden = true;
@@ -302,8 +338,9 @@
       if (!state.next) {
         renderScroll(state, 'complete', 'You’ve reached the end of this library view.');
         state.observer.disconnect();
-      } else if (!state.automatic || state.loaded + 1 >= state.checkpoint) askScroll(state);
-      else {
+      } else if (!state.automatic) {
+        renderScroll(state, 'paused', 'Loading paused. Your loaded rows are still here.');
+      } else {
         renderScroll(state, 'ready', `${state.loaded + 1} pages loaded. Keep scrolling.`);
         const bounds = state.notice.getBoundingClientRect();
         if (bounds.bottom > 0 && bounds.top < innerHeight + 1200) setTimeout(() => {
@@ -329,7 +366,7 @@
     scroller.notice.remove();
     scroller.pagination.hidden = scroller.wasHidden;
     if (scroller.mode === 'loading') renderScroll(scroller, 'paused', 'Loading paused. Your loaded rows are still here.');
-    else if (scroller.mode === 'ready') askScroll(scroller);
+    else if (scroller.mode === 'ready') renderScroll(scroller, 'ready', `${scroller.loaded + 1} pages loaded. Keep scrolling.`);
   }
   function stopScroll() {
     suspendScroll();
@@ -345,6 +382,7 @@
     if (scroller?.table.isConnected) {
       if (!scroller.active) {
         scroller.active = true;
+        if (scroller.mode === 'ready') scroller.automatic = true;
         scroller.pagination.hidden = scroller.loaded > 0 || scroller.wasHidden;
         if (scroller.mode !== 'complete') {
           (scroller.lastSection || scroller.table).after(scroller.notice);
@@ -378,18 +416,23 @@
     (lastSection || table).after(notice);
     const state = { table, lastSection, pagination, notice, label, action, no, always, next,
       wasHidden: pagination.hidden, tableIndex: [...document.querySelectorAll('table.chartlist')].indexOf(table),
-      visited: new Set([location.href]), loaded: 0, checkpoint: 10, automatic: false,
-      controller: null, observer: null, mode: 'prompt', active: true };
+      visited: new Set([location.href]), loaded: 0, checkpoint: Infinity, automatic: true,
+      controller: null, observer: null, mode: 'ready', active: true };
     scroller = state;
-    askScroll(state);
+    renderScroll(state, 'ready', 'Scroll to load more pages.');
     action.addEventListener('click', () => {
       if (scroller !== state || !state.active) return;
-      state.automatic = false;
-      if (state.mode === 'loading') { state.controller.abort(); return; }
-      if (state.mode === 'ready') { renderScroll(state, 'paused', 'Loading paused. Your loaded rows are still here.'); return; }
-      if (state.mode === 'declined') { askScroll(state); return; }
+      if (state.mode === 'loading') { state.automatic = false; state.controller.abort(); return; }
+      if (state.mode === 'ready') {
+        state.automatic = false;
+        state.pagination.hidden = state.wasHidden;
+        renderScroll(state, 'paused', 'Loading paused. Your loaded rows are still here.');
+        return;
+      }
+      if (state.mode === 'declined') { state.automatic = true; void loadMore(state); return; }
       // Only the explicit 'Resume loading' / 'Try again' button may end a Last.fm
-      // cooldown early. Answering 'Yes' to the next-page prompt must not.
+      // cooldown early.
+      state.automatic = true;
       void loadMore(state, state.mode === 'paused' || state.mode === 'error');
     });
     no.addEventListener('click', () => {
@@ -415,7 +458,10 @@
     if (currentUrl !== location.href) {
       currentUrl = location.href;
       stopScroll();
-      restoreNames();
+      // Keep already-recased shared header/nav nodes intact during in-scope
+      // PJAX transitions to avoid visible casing flicker; only restore when
+      // leaving scope.
+      if (!ownProfile() && !musicPage()) restoreNames();
     }
     if (ownProfile() || musicPage()) {
       applyNames(document.body);
@@ -479,11 +525,8 @@
       refresh();
     };
     let revision = 0;
-    S.subscribe(state => { revision++; applyState(state); });
-    const initialRevision = revision;
-    const initial = await S.readDisplay();
-    if (revision === initialRevision) applyState(initial);
     observer = new MutationObserver(records => {
+      let urlChanged = currentUrl !== location.href;
       for (const record of records) {
         if (record.target.parentElement?.closest('[data-lfm-ui]')) continue;
         if (record.type === 'characterData') {
@@ -495,7 +538,7 @@
           }
         }
       }
-      if (pending.size && !queued) { queued = true; queueMicrotask(flush); }
+      if ((pending.size || urlChanged) && !queued) { queued = true; queueMicrotask(flush); }
     });
     observer.observe(document, { childList: true, characterData: true, subtree: true });
     addEventListener('DOMContentLoaded', refresh, { once: true });
@@ -512,6 +555,10 @@
       observer.observe(document, { childList: true, characterData: true, subtree: true });
       refresh();
     } });
+    S.subscribe(state => { revision++; applyState(state); });
+    const initialRevision = revision;
+    const initial = await S.readDisplay();
+    if (revision === initialRevision) applyState(initial);
   }
   globalThis.LastfmContent = Object.freeze({ refresh });
   init().catch(error => console.error('LastWord for Last.fm:', error.message));

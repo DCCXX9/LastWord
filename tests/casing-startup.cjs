@@ -11,7 +11,7 @@ const rules = to => ({artists:{},albums:{},albumArtists:{},tracks:{'["artist","s
     await page.route('**/*', r => r.fulfill({contentType:'text/html',body:html}));
     await page.goto('https://www.last.fm/user/DCCXX/library/tracks');
     const initial = {settings:{username:'DCCXX'},rules:rules('SONG'),lfmLibraryCacheV1:{preserve:'large cache'},itunesImportUndo:{preserve:'undo'}};
-    const worker = await mockExtension(page,initial,{artworkLookups:false});
+    const worker = await mockExtension(page,initial);
     await page.evaluate(() => {
       const send = chrome.runtime.sendMessage;
       chrome.runtime.sendMessage = m => m.action === 'read' ? new Promise(() => {}) : send(m);
@@ -21,7 +21,7 @@ const rules = to => ({artists:{},albums:{},albumArtists:{},tracks:{'["artist","s
     });
     await loadScripts(page,['rules.js','store.js','adapter.js','content.js']);
     await page.getByRole('link',{name:'SONG',exact:true}).waitFor({timeout:3000});
-    assert.deepEqual(await page.evaluate(() => displayReads),[['settings','rules']], 'display startup must not load library cache or wait for the writer');
+    assert.deepEqual(await page.evaluate(() => displayReads),[['settings','rules','lfmArtworkLookups']], 'display startup must not load library cache or wait for the writer');
     assert.deepEqual(worker.data,initial,'display startup never writes saved records');
     await page.evaluate(() => {history.pushState({},'', '/user/Friend/library/tracks');dispatchEvent(new PopStateEvent('popstate'));});
     assert.equal(await page.locator('a').textContent(),'Song','foreign profiles retain native names');
@@ -31,12 +31,15 @@ const rules = to => ({artists:{},albums:{},albumArtists:{},tracks:{'["artist","s
     const race = await browser.newPage();
     await race.route('**/*',r=>r.fulfill({contentType:'text/html',body:html}));
     await race.goto('https://www.last.fm/user/DCCXX/library/tracks');
-    const newer = await mockExtension(race,{settings:{username:'DCCXX'},rules:rules('SONG')},{artworkLookups:false});
+    const newer = await mockExtension(race,{settings:{username:'DCCXX'},rules:rules('SONG')});
     await race.evaluate(() => {
       const get = chrome.storage.local.get;
+      let delayed = false;
       chrome.storage.local.get = keys => {
-        if(Array.isArray(keys)&&keys.join(',')==='settings,rules')
+        if(!delayed && Array.isArray(keys)&&keys.join(',')==='settings,rules,lfmArtworkLookups') {
+          delayed = true;
           return get(keys).then(value => new Promise(resolve => { window.releaseDisplay = () => resolve(value); }));
+        }
         return get(keys);
       };
     });
